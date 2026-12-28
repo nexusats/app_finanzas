@@ -33,20 +33,20 @@ class Account {
   });
 
   factory Account.fromJson(Map<String, dynamic> json) {
-    double? _toDouble(dynamic v) {
+    double? toDoubleValue(dynamic v) {
       if (v == null) return null;
       if (v is num) return v.toDouble();
       return double.tryParse(v.toString());
     }
 
-    bool? _toBool(dynamic v) {
+    bool? toBoolValue(dynamic v) {
       if (v == null) return null;
       if (v is bool) return v;
       final s = v.toString().toLowerCase();
       return (s == '1' || s == 'true');
     }
 
-    DateTime? _toDate(dynamic v) {
+    DateTime? toDateValue(dynamic v) {
       if (v == null) return null;
       return DateTime.tryParse(v.toString());
     }
@@ -55,12 +55,12 @@ class Account {
       id: json['id'] as int?,
       userId: json['user_id'] as int?,
       name: (json['name'] ?? '').toString(),
-      initialBalance: _toDouble(json['initial_balance']),
-      currentBalance: _toDouble(json['current_balance']),
+      initialBalance: toDoubleValue(json['initial_balance']),
+      currentBalance: toDoubleValue(json['current_balance']),
       currentBalanceFormatted: json['current_balance_formatted']?.toString(),
-      isArchived: _toBool(json['is_archived']),
-      createdAt: _toDate(json['created_at']),
-      updatedAt: _toDate(json['updated_at']),
+      isArchived: toBoolValue(json['is_archived']),
+      createdAt: toDateValue(json['created_at']),
+      updatedAt: toDateValue(json['updated_at']),
       syncStatus: syncStatusFromString(json['sync_status']?.toString()),
     );
   }

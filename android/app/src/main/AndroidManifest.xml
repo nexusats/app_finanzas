@@ -1,6 +1,4 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Agregar permiso de Internet -->
-    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Finanzas Atsu"
         android:name="${applicationName}"

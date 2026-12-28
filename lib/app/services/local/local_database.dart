@@ -16,27 +16,37 @@ class LocalDatabase {
   static Box<Map>? _transactionsBox;
   static Box? _metaBox;
 
-  static Future<void> init() async {
-    await Hive.initFlutter();
+  static Future<void> init({String? path}) async {
+    if (path == null) {
+      await Hive.initFlutter();
+    } else {
+      Hive.init(path);
+    }
     _accountsBox ??= await Hive.openBox<Map>(_accountsBoxName);
     _categoriesBox ??= await Hive.openBox<Map>(_categoriesBoxName);
     _transactionsBox ??= await Hive.openBox<Map>(_transactionsBoxName);
     _metaBox ??= await Hive.openBox(_metaBoxName);
   }
 
+  static Future<void> close() async {
+    await Hive.close();
+    _accountsBox = null;
+    _categoriesBox = null;
+    _transactionsBox = null;
+    _metaBox = null;
+  }
+
   static Future<List<Account>> getAccounts() async {
     final values = _accountsBox?.values ?? [];
     return values
-        .map((value) =>
-            Account.fromJson(Map<String, dynamic>.from(value as Map)))
+        .map(
+          (value) => Account.fromJson(Map<String, dynamic>.from(value)),
+        )
         .toList();
   }
 
   static Future<void> upsertAccount(Account account) async {
-    await _accountsBox?.put(
-      _key(account.id),
-      account.toStorageJson(),
-    );
+    await _accountsBox?.put(_key(account.id), account.toStorageJson());
   }
 
   static Future<void> saveAccounts(List<Account> accounts) async {
@@ -61,22 +71,21 @@ class LocalDatabase {
   static Future<List<Category>> getCategories() async {
     final values = _categoriesBox?.values ?? [];
     return values
-        .map((value) =>
-            Category.fromJson(Map<String, dynamic>.from(value as Map)))
+        .map(
+          (value) => Category.fromJson(Map<String, dynamic>.from(value)),
+        )
         .toList();
   }
 
   static Future<void> upsertCategory(Category category) async {
-    await _categoriesBox?.put(
-      _key(category.id),
-      category.toStorageJson(),
-    );
+    await _categoriesBox?.put(_key(category.id), category.toStorageJson());
   }
 
   static Future<void> saveCategories(List<Category> categories) async {
     await _categoriesBox?.clear();
     final map = {
-      for (final category in categories) _key(category.id): category.toStorageJson(),
+      for (final category in categories)
+        _key(category.id): category.toStorageJson(),
     };
     await _categoriesBox?.putAll(map);
   }
@@ -95,8 +104,9 @@ class LocalDatabase {
   static Future<List<Transaction>> getTransactions() async {
     final values = _transactionsBox?.values ?? [];
     return values
-        .map((value) =>
-            Transaction.fromJson(Map<String, dynamic>.from(value as Map)))
+        .map(
+          (value) => Transaction.fromJson(Map<String, dynamic>.from(value)),
+        )
         .toList();
   }
 
@@ -127,6 +137,37 @@ class LocalDatabase {
     await _transactionsBox?.delete(_key(transaction.id));
   }
 
+  /// Rebuilds every balance from its opening balance and the canonical ledger.
+  /// Recalculation makes create, edit and delete idempotent (no accumulated drift).
+  static Future<void> recalculateAccountBalances(
+    List<Transaction> transactions,
+  ) async {
+    final accounts = await getAccounts();
+    for (final account in accounts) {
+      final opening = account.initialBalance ?? 0;
+      final movements = transactions.where((t) => t.accountId == account.id);
+      final balance = movements.fold<double>(opening, (value, transaction) {
+        if (transaction.type == 'income') return value + transaction.amount;
+        if (transaction.type == 'expense') return value - transaction.amount;
+        return value;
+      });
+      await upsertAccount(
+        Account(
+          id: account.id,
+          userId: account.userId,
+          name: account.name,
+          initialBalance: opening,
+          currentBalance: balance,
+          currentBalanceFormatted: balance.toStringAsFixed(2),
+          isArchived: account.isArchived,
+          createdAt: account.createdAt,
+          updatedAt: DateTime.now(),
+          syncStatus: account.syncStatus,
+        ),
+      );
+    }
+  }
+
   static DateTime? getLastSyncAt() {
     final value = _metaBox?.get(_lastSyncKey);
     if (value == null) return null;
@@ -137,6 +178,6 @@ class LocalDatabase {
     await _metaBox?.put(_lastSyncKey, value.toIso8601String());
   }
 
-  static String _key(int? id) => (id ?? DateTime.now().millisecondsSinceEpoch)
-      .toString();
+  static String _key(int? id) =>
+      (id ?? DateTime.now().millisecondsSinceEpoch).toString();
 }
