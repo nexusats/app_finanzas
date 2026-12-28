@@ -5,6 +5,16 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
+def uploadKeyPropertiesPath = System.getenv("FINANZAS_UPLOAD_KEY_PROPERTIES")
+def uploadKeyProperties = new Properties()
+if (uploadKeyPropertiesPath) {
+    def uploadKeyPropertiesFile = file(uploadKeyPropertiesPath)
+    if (!uploadKeyPropertiesFile.isFile()) {
+        throw new GradleException("FINANZAS_UPLOAD_KEY_PROPERTIES does not point to a readable properties file")
+    }
+    uploadKeyPropertiesFile.withInputStream { uploadKeyProperties.load(it) }
+}
+
 android {
     namespace = "com.nexusats.app_finanzas"
     compileSdk = 36
@@ -30,8 +40,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        release {
+            if (uploadKeyPropertiesPath) {
+                storeFile file(uploadKeyProperties["storeFile"])
+                storePassword uploadKeyProperties["storePassword"]
+                keyAlias uploadKeyProperties["keyAlias"]
+                keyPassword uploadKeyProperties["keyPassword"]
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (uploadKeyPropertiesPath) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
