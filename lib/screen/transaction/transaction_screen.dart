@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import 'package:app_finanzas/config/global.dart';
 import 'package:app_finanzas/app/model/transaction.dart';
 import 'package:flutter_speed_dial/flutter_speed_dial.dart';
-import 'package:app_finanzas/app/services/get_selects_service.dart';
+import 'package:app_finanzas/app/services/local/local_database.dart';
 import 'package:app_finanzas/app/controller/transactions_provider.dart';
 
 class TransactionScreen extends StatefulWidget {
@@ -36,14 +36,21 @@ class TransactionScreenState extends State<TransactionScreen> {
   }
 
   Future<Map<String, dynamic>> _loadMeta() async {
-    // Reusa tus resources existentes:
-    // GET /accounts  y GET /categories
-    // Ajusta GetSelectsService para que devuelva:
-    // { "accounts": [...], "categories": [...] }
-    final data = await GetSelectsService.fetchData(['accounts', 'categories']);
+    final accounts = await LocalDatabase.getAccounts();
+    final categories = await LocalDatabase.getCategories();
     return {
-      'accounts': (data['accounts'] ?? []) as List<dynamic>,
-      'categories': (data['categories'] ?? []) as List<dynamic>,
+      'accounts': accounts
+          .map(
+            (a) => {
+              'id': a.id,
+              'name': a.name,
+              'current_balance': a.currentBalance ?? a.initialBalance ?? 0,
+            },
+          )
+          .toList(),
+      'categories': categories
+          .map((c) => {'id': c.id, 'name': c.name, 'type': c.type})
+          .toList(),
     };
   }
 
@@ -319,8 +326,9 @@ class TransactionScreenState extends State<TransactionScreen> {
       barrierDismissible: false,
       builder: (ctx) {
         return Dialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
@@ -331,7 +339,7 @@ class TransactionScreenState extends State<TransactionScreen> {
                   width: 52,
                   height: 52,
                   decoration: BoxDecoration(
-                    color: Colors.red.withOpacity(0.10),
+                    color: Colors.red.withValues(alpha: 0.10),
                     shape: BoxShape.circle,
                   ),
                   child: const Icon(Icons.delete_outline, color: Colors.red),
@@ -341,20 +349,14 @@ class TransactionScreenState extends State<TransactionScreen> {
                 const Text(
                   'Eliminar movimiento',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
 
                 Text(
                   'Esta acción no se puede deshacer.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade700,
-                  ),
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                 ),
 
                 const SizedBox(height: 14),
@@ -373,8 +375,11 @@ class TransactionScreenState extends State<TransactionScreen> {
                     children: [
                       Row(
                         children: [
-                          const Icon(Icons.description_outlined,
-                              size: 18, color: Colors.black54),
+                          const Icon(
+                            Icons.description_outlined,
+                            size: 18,
+                            color: Colors.black54,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -477,14 +482,14 @@ class TransactionScreenState extends State<TransactionScreen> {
       await provider.removeTransaction(context, t);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Movimiento eliminado')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Movimiento eliminado')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error eliminando: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Error eliminando: $e')));
     }
   }
 
@@ -569,8 +574,8 @@ class TransactionFormModalState extends State<TransactionFormModal> {
       _selectedDate = t.date;
       _amountController.text = t.amount.toStringAsFixed(2);
       _noteController.text = t.note ?? '';
-      _selectedAccountId = t.accountId?.toString();
-      _selectedCategoryId = t.categoryId?.toString();
+      _selectedAccountId = t.accountId.toString();
+      _selectedCategoryId = t.categoryId.toString();
     } else {
       // defaults si hay data
       if (widget.accounts.isNotEmpty) {
@@ -652,7 +657,7 @@ class TransactionFormModalState extends State<TransactionFormModal> {
 
   Widget _buildTypeDropdown() {
     return DropdownButtonFormField<String>(
-      value: _selectedType,
+      initialValue: _selectedType,
       decoration: const InputDecoration(
         labelText: "Tipo",
         border: OutlineInputBorder(),
@@ -681,7 +686,8 @@ class TransactionFormModalState extends State<TransactionFormModal> {
         child: Row(
           children: [
             Expanded(
-                child: Text(DateFormat('dd/MM/yyyy').format(_selectedDate))),
+              child: Text(DateFormat('dd/MM/yyyy').format(_selectedDate)),
+            ),
             const Icon(Icons.calendar_today),
           ],
         ),
@@ -725,7 +731,7 @@ class TransactionFormModalState extends State<TransactionFormModal> {
 
   Widget _buildAccountDropdown() {
     return DropdownButtonFormField<String>(
-      value: _selectedAccountId,
+      initialValue: _selectedAccountId,
       decoration: const InputDecoration(
         labelText: "Cuenta",
         border: OutlineInputBorder(),
@@ -746,7 +752,7 @@ class TransactionFormModalState extends State<TransactionFormModal> {
     final cats = _categoriesForSelectedType();
 
     return DropdownButtonFormField<String>(
-      value: _selectedCategoryId,
+      initialValue: _selectedCategoryId,
       decoration: InputDecoration(
         labelText: _selectedType == 'income'
             ? "Categoría (Ingreso)"
@@ -796,9 +802,9 @@ class TransactionFormModalState extends State<TransactionFormModal> {
 
     final amountParsed = double.tryParse(_amountController.text.trim());
     if (amountParsed == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Monto inválido')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Monto inválido')));
       return;
     }
 

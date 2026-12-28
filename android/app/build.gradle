@@ -5,26 +5,28 @@ plugins {
     id "dev.flutter.flutter-gradle-plugin"
 }
 
-// *** ESTA ES LA PARTE QUE TE FALTABA ***
-def keystoreProperties = new Properties()
-def keystorePropertiesFile = rootProject.file('key.properties')
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+def uploadKeyPropertiesPath = System.getenv("FINANZAS_UPLOAD_KEY_PROPERTIES")
+def uploadKeyProperties = new Properties()
+if (uploadKeyPropertiesPath) {
+    def uploadKeyPropertiesFile = file(uploadKeyPropertiesPath)
+    if (!uploadKeyPropertiesFile.isFile()) {
+        throw new GradleException("FINANZAS_UPLOAD_KEY_PROPERTIES does not point to a readable properties file")
+    }
+    uploadKeyPropertiesFile.withInputStream { uploadKeyProperties.load(it) }
 }
-// *******************************************
 
 android {
     namespace = "com.nexusats.app_finanzas"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_1_8
-        targetCompatibility = JavaVersion.VERSION_1_8
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 
     kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_1_8
+        jvmTarget = JavaVersion.VERSION_17
     }
 
     defaultConfig {
@@ -32,25 +34,30 @@ android {
         applicationId = "com.nexusats.app_finanzas"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        minSdkVersion = flutter.minSdkVersion
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     signingConfigs {
         release {
-            keyAlias keystoreProperties['keyAlias']
-            keyPassword keystoreProperties['keyPassword']
-            storeFile file(keystoreProperties['storeFile'])
-            storePassword keystoreProperties['storePassword']
+            if (uploadKeyPropertiesPath) {
+                storeFile file(uploadKeyProperties["storeFile"])
+                storePassword uploadKeyProperties["storePassword"]
+                keyAlias uploadKeyProperties["keyAlias"]
+                keyPassword uploadKeyProperties["keyPassword"]
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
-            minifyEnabled true
+            if (uploadKeyPropertiesPath) {
+                signingConfig signingConfigs.release
+            }
+            minifyEnabled false
+            shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

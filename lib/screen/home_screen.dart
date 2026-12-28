@@ -1,12 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:app_finanzas/config/global.dart';
-import 'package:app_finanzas/screen/auth/login_screen.dart';
-import 'package:app_finanzas/app/controller/auth_provider.dart';
-import 'package:app_finanzas/app/controller/connectivity_provider.dart';
 import 'package:app_finanzas/screen/account/account_list_screen.dart';
 import 'package:app_finanzas/app/controller/transactions_provider.dart';
 import 'package:app_finanzas/screen/category/category_list_screen.dart';
@@ -15,7 +10,6 @@ import 'package:app_finanzas/app/services/local/local_database.dart';
 import 'package:fl_chart/fl_chart.dart';
 
 // Si ya tienes GetSelectsService úsalo. Aquí lo dejo como placeholder:
-import 'package:app_finanzas/app/services/get_selects_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -32,6 +26,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onItemTapped(int index) {
     setState(() => _selectedIndex = index);
+    if (index == 0) {
+      _metaFuture = _loadMeta();
+    }
 
     // Lazy-load de movimientos solo cuando entra a Movimientos
     if (index == 1) {
@@ -55,94 +52,50 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<_HomeMeta> _loadMeta() async {
-    try {
-      final raw = await GetSelectsService.fetchData(['accounts', 'categories']);
-      final Map<String, dynamic> json = raw is Map<String, dynamic>
-          ? raw
-          : jsonDecode(raw.toString()) as Map<String, dynamic>;
-
-      final accountsJson =
-          (json['accounts'] ?? json['data']?['accounts'] ?? []) as List;
-      final categoriesJson =
-          (json['categories'] ?? json['data']?['categories'] ?? []) as List;
-
-      final accounts = accountsJson
-          .whereType<Map<String, dynamic>>()
-          .map(AccountMeta.fromJson)
-          .toList();
-
-      final categories = categoriesJson
-          .whereType<Map<String, dynamic>>()
-          .map(CategoryMeta.fromJson)
-          .toList();
-
-      return _HomeMeta(accounts: accounts, categories: categories);
-    } catch (_) {
-      final localAccounts = await LocalDatabase.getAccounts();
-      final localCategories = await LocalDatabase.getCategories();
-
-      return _HomeMeta(
-        accounts: localAccounts
-            .map(
-              (account) => AccountMeta(
-                id: account.id ?? 0,
-                name: account.name,
-                currentBalance: account.currentBalance ?? 0,
-                currentBalanceFormatted:
-                    account.currentBalanceFormatted ?? '0.00',
+    final localAccounts = await LocalDatabase.getAccounts();
+    final localCategories = await LocalDatabase.getCategories();
+    return _HomeMeta(
+      accounts: localAccounts
+          .map(
+            (a) => AccountMeta(
+              id: a.id ?? 0,
+              name: a.name,
+              currentBalance: a.currentBalance ?? a.initialBalance ?? 0,
+              currentBalanceFormatted:
+                  (a.currentBalance ?? a.initialBalance ?? 0).toStringAsFixed(
+                2,
               ),
-            )
-            .toList(),
-        categories: localCategories
-            .map(
-              (category) => CategoryMeta(
-                id: category.id ?? 0,
-                name: category.name,
-                type: category.type ?? '',
-              ),
-            )
-            .toList(),
-      );
-    }
+            ),
+          )
+          .toList(),
+      categories: localCategories
+          .map(
+            (c) =>
+                CategoryMeta(id: c.id ?? 0, name: c.name, type: c.type ?? ''),
+          )
+          .toList(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Selector<AuthProvider, bool>(
-      selector: (_, auth) => auth.isAuthenticated,
-      builder: (context, isAuthenticated, _) {
-        if (!isAuthenticated) return const LoginScreen();
-
-        final screens = <Widget>[
-          _buildHomeScreen(),
-          _selectedIndex == 1
-              ? const TransactionScreen(showAppBar: false)
-              : const SizedBox.shrink(),
-          _selectedIndex == 2
-              ? const CategoryListScreen()
-              : const SizedBox.shrink(),
-          _selectedIndex == 3
-              ? const AccountListScreen()
-              : const SizedBox.shrink(),
-          _buildSettingsScreen(context.read<AuthProvider>()),
-        ];
-
-        return Theme(
-          data: ThemeData.light().copyWith(
-            scaffoldBackgroundColor: ConfigGlobal.backgroundColor,
-          ),
-          child: Scaffold(
-            appBar: _buildAppBar(),
-            body: SafeArea(
-              child: IndexedStack(
-                index: _selectedIndex,
-                children: screens,
-              ),
-            ),
-            bottomNavigationBar: _buildBottomNavigationBar(),
-          ),
-        );
-      },
+    final screens = <Widget>[
+      _buildHomeScreen(),
+      _selectedIndex == 1
+          ? const TransactionScreen(showAppBar: false)
+          : const SizedBox.shrink(),
+      _selectedIndex == 2
+          ? const CategoryListScreen()
+          : const SizedBox.shrink(),
+      _selectedIndex == 3 ? const AccountListScreen() : const SizedBox.shrink(),
+      _buildSettingsScreen(),
+    ];
+    return Scaffold(
+      appBar: _buildAppBar(),
+      body: SafeArea(
+        child: IndexedStack(index: _selectedIndex, children: screens),
+      ),
+      bottomNavigationBar: _buildBottomNavigationBar(),
     );
   }
 
@@ -194,7 +147,6 @@ class _HomeScreenState extends State<HomeScreen> {
       future: _metaFuture,
       builder: (context, snap) {
         final isLoading = snap.connectionState == ConnectionState.waiting;
-        final connectivity = context.watch<ConnectivityProvider>();
 
         // Contenedor base (misma UI que ya tienes)
         return Container(
@@ -209,8 +161,6 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildOfflineBanner(connectivity),
-              const SizedBox(height: 8),
               // HEADER
               if (isLoading)
                 _titleSkeleton(width: 220, height: 18)
@@ -291,10 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
-                            children: [
-                              _chipSkeleton(),
-                              _chipSkeleton(),
-                            ],
+                            children: [_chipSkeleton(), _chipSkeleton()],
                           ),
                         ] else if (snap.hasError) ...[
                           _errorBox(
@@ -333,9 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(height: 18),
 
                         // Opcional: mini bloque skeleton extra para que no se vea “vacío”
-                        if (isLoading) ...[
-                          _blockSkeleton(height: 70),
-                        ],
+                        if (isLoading) ...[_blockSkeleton(height: 70)],
                       ],
                     ),
                   ),
@@ -409,7 +354,7 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: Colors.grey[50],
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.grey.withOpacity(0.3)),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -432,10 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 6),
           Text(
             a.currentBalanceFormatted,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
         ],
       ),
@@ -452,17 +394,14 @@ class _HomeScreenState extends State<HomeScreen> {
       decoration: BoxDecoration(
         color: Colors.grey[50],
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.grey.withOpacity(0.3)),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.3)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18),
           const SizedBox(width: 8),
-          Text(
-            "$label: ",
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+          Text("$label: ", style: const TextStyle(fontWeight: FontWeight.w600)),
           Text(value),
         ],
       ),
@@ -485,7 +424,10 @@ class _HomeScreenState extends State<HomeScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                    height: 14, width: double.infinity, color: Colors.white),
+                  height: 14,
+                  width: double.infinity,
+                  color: Colors.white,
+                ),
                 const SizedBox(height: 10),
                 Container(height: 16, width: 120, color: Colors.white),
               ],
@@ -500,9 +442,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.05),
+        color: Colors.red.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.red.withOpacity(0.2)),
+        border: Border.all(color: Colors.red.withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
@@ -515,101 +457,17 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSettingsScreen(AuthProvider authProvider) {
-    return Container(
-      padding: const EdgeInsets.only(top: 40, left: 20, right: 20),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(32),
-          topRight: Radius.circular(32),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            "Configuración",
-            style: TextStyle(
-              fontSize: ConfigGlobal.sizeTitle,
-              fontWeight: FontWeight.bold,
-              color: Colors.black,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Card(
-            elevation: 3,
-            child: ListTile(
-              leading: const Icon(Icons.person),
-              title: Text(authProvider.currentUser?.fullName ?? "Usuario"),
-              subtitle: Text(
-                  authProvider.currentUser?.email ?? "Correo no disponible"),
-            ),
-          ),
-          const Divider(),
-          Card(
-            elevation: 3,
-            child: ListTile(
-              leading: const Icon(Icons.exit_to_app, color: Colors.red),
-              title: const Text("Cerrar Sesión"),
-              onTap: () => authProvider.logout(context),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOfflineBanner(ConnectivityProvider connectivity) {
-    if (connectivity.isOnline) {
-      return Row(
-        children: [
-          const Icon(Icons.cloud_done_outlined, color: Colors.green),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              connectivity.lastSyncAt == null
-                  ? "Sincronización completa"
-                  : "Última sincronización: ${_formatDate(connectivity.lastSyncAt!)}",
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-          ),
-          TextButton(
-            onPressed: connectivity.manualSync,
-            child: const Text("Sincronizar"),
-          ),
-        ],
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.orange.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.orange.withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.cloud_off_rounded, color: Colors.orange),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              "Estás en modo offline. Guardaremos cambios para sincronizar luego.",
-              style: TextStyle(fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    );
+  Widget _buildSettingsScreen() {
+    return const Center(child: Text('Finanzas ATSU funciona sin conexión.'));
   }
 
   Widget _buildAnalyticsSection() {
     return Consumer<TransactionsProvider>(
       builder: (context, provider, _) {
-        final income = provider.getTotalIncomes();
-        final expense = provider.getTotalExpenses();
-        final balance = provider.getBalance();
+        final summary = provider.getMonthlySummary();
+        final income = summary['income'] ?? 0;
+        final expense = summary['expense'] ?? 0;
+        final balance = summary['balance'] ?? 0;
 
         final total = income + expense;
         final incomeShare = total == 0 ? 0.0 : income / total;
@@ -620,13 +478,13 @@ class _HomeScreenState extends State<HomeScreen> {
           decoration: BoxDecoration(
             color: Colors.grey[50],
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.grey.withOpacity(0.2)),
+            border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                "Análisis rápido",
+              Text(
+                "Resumen de ${DateTime.now().month}/${DateTime.now().year}",
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
@@ -714,14 +572,6 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(value),
       ],
     );
-  }
-
-  String _formatDate(DateTime dateTime) {
-    return "${dateTime.day.toString().padLeft(2, '0')}/"
-        "${dateTime.month.toString().padLeft(2, '0')}/"
-        "${dateTime.year} "
-        "${dateTime.hour.toString().padLeft(2, '0')}:"
-        "${dateTime.minute.toString().padLeft(2, '0')}";
   }
 }
 

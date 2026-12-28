@@ -165,7 +165,7 @@ class _CategoryEditModalState extends State<CategoryEditModal> {
                 borderRadius: BorderRadius.circular(25),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
+                    color: Colors.black.withValues(alpha: 0.15),
                     blurRadius: 20,
                     offset: const Offset(0, 6),
                   ),
@@ -219,7 +219,7 @@ class _CategoryEditModalState extends State<CategoryEditModal> {
                     ),
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
-                      value: _selectedType,
+                      initialValue: _selectedType,
                       decoration: const InputDecoration(
                         labelText: "Tipo",
                         border: OutlineInputBorder(),
